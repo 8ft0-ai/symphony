@@ -125,7 +125,9 @@ defmodule SymphonyElixirWeb.TranscriptPresenter do
   defp valid_session_metadata?(_session), do: false
 
   defp validate_issue_identifier(issue_identifier) do
-    if safe_leaf?(issue_identifier), do: :ok, else: {:error, :invalid_transcript_metadata}
+    if issue_identifier in ["", ".", ".."],
+      do: {:error, :invalid_transcript_metadata},
+      else: :ok
   end
 
   defp safe_leaf?(value) when is_binary(value) do
