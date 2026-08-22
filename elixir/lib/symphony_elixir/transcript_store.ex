@@ -379,7 +379,9 @@ defmodule SymphonyElixir.TranscriptStore do
       end
     end)
     |> case do
-      {:error, reason} -> {:error, reason}
+      {:error, reason} ->
+        {:error, reason}
+
       events ->
         {:ok,
          events
