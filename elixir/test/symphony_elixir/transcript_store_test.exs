@@ -94,9 +94,10 @@ defmodule SymphonyElixir.TranscriptStoreTest do
                })
 
       manifest = TranscriptStore.manifest_path(issue.identifier) |> File.read!() |> Jason.decode!()
+      expected_session_id = context.session_id
       assert manifest["issue_id"] == issue.id
       assert manifest["issue_identifier"] == issue.identifier
-      assert [%{"session_id" => context.session_id} = session] = manifest["sessions"]
+      assert [%{"session_id" => ^expected_session_id} = session] = manifest["sessions"]
       assert session["status"] == "completed"
       assert session["event_count"] == 3
       assert session["worker_host"] == "worker-a"
