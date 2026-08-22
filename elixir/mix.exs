@@ -84,7 +84,7 @@ defmodule SymphonyElixir.MixProject do
       {:decimal, "~> 3.1.1"},
       {:jason, "~> 1.4"},
       {:yaml_elixir, "~> 2.12"},
-      {:solid, "~> 1.2"},
+      {:solid, "~> 1.3.2"},
       {:ecto, "~> 3.14.1"},
       {:burrito, "~> 1.5", only: :prod, runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
