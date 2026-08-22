@@ -71,7 +71,7 @@ defmodule SymphonyElixir.Codex.DynamicTool do
   defp tracker_binding(binding), do: binding
 
   defp execute_report_run_outcome(arguments, opts) do
-    reporter = Keyword.get(opts, :run_outcome_reporter, fn _disposition -> :ok end)
+    reporter = Keyword.get(opts, :run_outcome_reporter, &RunDisposition.store_reported/1)
 
     case RunDisposition.normalize_report_arguments(arguments) do
       {:ok, disposition} ->
