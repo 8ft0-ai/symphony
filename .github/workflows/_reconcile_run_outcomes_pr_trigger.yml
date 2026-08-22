@@ -1,0 +1,32 @@
+name: reconcile-run-outcomes-pr-trigger
+
+on:
+  pull_request:
+    types: [synchronize]
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: reconcile/run-outcomes-v1
+          fetch-depth: 0
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          working_directory: elixir
+      - name: Format final outcome slice and self-remove
+        run: |
+          cd elixir
+          mix format lib/symphony_elixir/codex/app_server.ex lib/symphony_elixir/codex/dynamic_tool.ex lib/symphony_elixir/agent_runner.ex lib/symphony_elixir/run_disposition.ex test/symphony_elixir/run_disposition_test.exs test/symphony_elixir/dynamic_tool_test.exs
+          cd ..
+          rm .github/workflows/_reconcile_run_outcomes_pr_trigger.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "style(elixir): format structured run outcome slice"
+          git push origin HEAD:reconcile/run-outcomes-v1
