@@ -222,9 +222,8 @@ defmodule SymphonyElixir.TranscriptStore do
   defp find_session_in_manifest(path, session_id) do
     issue_identifier = path |> Path.dirname() |> Path.basename()
 
-    with {:ok, manifest} <- load_manifest(path, @default_issue_id, issue_identifier) do
-      match_session(manifest, session_id)
-    else
+    case load_manifest(path, @default_issue_id, issue_identifier) do
+      {:ok, manifest} -> match_session(manifest, session_id)
       {:error, reason} -> {:halt, {:error, reason}}
     end
   end
