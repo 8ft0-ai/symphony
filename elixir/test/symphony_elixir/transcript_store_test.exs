@@ -150,7 +150,12 @@ defmodule SymphonyElixir.TranscriptStoreTest do
     ]
 
     events = [
-      %{event: :session_started, session_id: context.session_id, thread_id: context.thread_id, turn_id: context.turn_id},
+      %{
+        event: :session_started,
+        session_id: context.session_id,
+        thread_id: context.thread_id,
+        turn_id: context.turn_id
+      },
       %{event: :notification, payload: %{"method" => "item/agentMessage/delta"}},
       %{event: :notification, payload: %{"method" => "thread/tokenUsage/updated"}},
       %{event: :turn_completed, payload: %{"method" => "turn/completed"}}
