@@ -131,7 +131,10 @@ defmodule SymphonyElixirWeb.ObservabilityApiController do
   end
 
   defp parse_integer_param(nil, default, _valid?), do: {:ok, default}
-  defp parse_integer_param(value, _default, valid?) when is_integer(value) and valid?.(value), do: {:ok, value}
+
+  defp parse_integer_param(value, _default, valid?) when is_integer(value) do
+    if valid?.(value), do: {:ok, value}, else: {:error, :invalid_query_parameter}
+  end
 
   defp parse_integer_param(value, _default, valid?) when is_binary(value) do
     case Integer.parse(value) do
