@@ -1,0 +1,166 @@
+name: reconcile-runner-patch
+
+on:
+  pull_request:
+    types: [synchronize]
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: reconcile/run-outcomes-v1
+          fetch-depth: 0
+      - name: Apply exact AgentRunner changes
+        shell: bash
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          p = Path('elixir/lib/symphony_elixir/agent_runner.ex')
+          s = p.read_text()
+          def r(old, new):
+              global s
+              n=s.count(old)
+              if n != 1: raise SystemExit(f'expected one match, got {n}: {old[:60]!r}')
+              s=s.replace(old,new,1)
+          r('alias SymphonyElixir.{Config, PromptBuilder, Tracker, TranscriptStore, Workspace}',
+            'alias SymphonyElixir.{Config, PromptBuilder, RunDisposition, Tracker, TranscriptStore, Workspace}')
+          r('''    case run_on_worker_host(issue, codex_update_recipient, opts, worker_host) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        Logger.error("Agent run failed for #{issue_context(issue)}: #{inspect(reason)}")
+        raise RuntimeError, "Agent run failed for #{issue_context(issue)}: #{inspect(reason)}"
+    end
+''','''    case run_on_worker_host(issue, codex_update_recipient, opts, worker_host) do
+      {:ok, %RunDisposition{} = disposition} ->
+        send_run_disposition(codex_update_recipient, issue, disposition)
+
+        if RunDisposition.failed?(disposition) do
+          raise RuntimeError,
+                "Agent run reported failed for #{issue_context(issue)}: #{inspect(disposition.reason_code)}"
+        else
+          :ok
+        end
+
+      {:error, reason} ->
+        disposition = RunDisposition.from_app_server_error(reason)
+        send_run_disposition(codex_update_recipient, issue, disposition)
+
+        if RunDisposition.blocked?(disposition) do
+          Logger.warning(
+            "Agent run blocked for #{issue_context(issue)} reason_code=#{disposition.reason_code}"
+          )
+
+          :ok
+        else
+          Logger.error("Agent run failed for #{issue_context(issue)}: #{inspect(reason)}")
+          raise RuntimeError, "Agent run failed for #{issue_context(issue)}: #{inspect(reason)}"
+        end
+    end
+''')
+          r('''  defp send_worker_runtime_info(_recipient, _issue, _worker_host, _workspace), do: :ok
+
+  defp run_codex_turns(workspace, issue, codex_update_recipient, opts, worker_host) do
+''','''  defp send_worker_runtime_info(_recipient, _issue, _worker_host, _workspace), do: :ok
+
+  defp send_run_disposition(recipient, %Issue{id: issue_id}, %RunDisposition{} = disposition)
+       when is_binary(issue_id) and is_pid(recipient) do
+    send(recipient, {:agent_run_disposition, issue_id, disposition})
+    :ok
+  end
+
+  defp send_run_disposition(_recipient, _issue, _disposition), do: :ok
+
+  defp run_codex_turns(workspace, issue, codex_update_recipient, opts, worker_host) do
+''')
+          r('''    with {:ok, turn_session} <-
+           AppServer.run_turn(
+             app_session,
+             prompt,
+             issue,
+             on_message:
+               codex_message_handler(turn_context.codex_update_recipient, issue, %{
+                 workspace_path: turn_context.workspace,
+                 worker_host: turn_context.worker_host
+               })
+           ) do
+      Logger.info(
+        "Completed agent run for #{issue_context(issue)} " <>
+          "session_id=#{turn_session[:session_id]} workspace=#{turn_context.workspace} " <>
+          "turn=#{turn_number}/#{turn_context.max_turns}"
+      )
+
+      continue_after_turn(app_session, issue, turn_context, turn_number)
+    end
+  end
+
+  defp continue_after_turn(app_session, issue, turn_context, turn_number) do
+''','''    with {:ok, turn_session} <-
+           AppServer.run_turn(
+             app_session,
+             prompt,
+             issue,
+             on_message:
+               codex_message_handler(turn_context.codex_update_recipient, issue, %{
+                 workspace_path: turn_context.workspace,
+                 worker_host: turn_context.worker_host
+               })
+           ) do
+      disposition =
+        turn_session[:disposition] ||
+          RunDisposition.completed(%{summary: RunDisposition.default_completed_summary()})
+
+      Logger.info(
+        "Completed agent run for #{issue_context(issue)} " <>
+          "session_id=#{turn_session[:session_id]} workspace=#{turn_context.workspace} " <>
+          "turn=#{turn_number}/#{turn_context.max_turns} disposition=#{disposition.status}"
+      )
+
+      if disposition.status == :completed do
+        continue_after_turn(app_session, issue, disposition, turn_context, turn_number)
+      else
+        {:ok, disposition}
+      end
+    end
+  end
+
+  defp continue_after_turn(app_session, issue, disposition, turn_context, turn_number) do
+''')
+          r('''      {:continue, refreshed_issue} ->
+        Logger.info(
+          "Reached agent.max_turns for #{issue_context(refreshed_issue)} " <>
+            "with issue still active; returning control to orchestrator"
+        )
+
+        :ok
+
+      {:done, _refreshed_issue} ->
+        :ok
+''','''      {:continue, refreshed_issue} ->
+        Logger.info(
+          "Reached agent.max_turns for #{issue_context(refreshed_issue)} " <>
+            "with issue still active; returning control to orchestrator"
+        )
+
+        {:ok, disposition}
+
+      {:done, _refreshed_issue} ->
+        {:ok, disposition}
+''')
+          p.write_text(s)
+          Path('.github/workflows/_reconcile_runner_patch.yml').unlink()
+          old=Path('.github/workflows/_reconcile_run_outcomes_patch.yml')
+          if old.exists(): old.unlink()
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat(elixir): propagate structured run outcomes"
+          git push origin HEAD:reconcile/run-outcomes-v1
