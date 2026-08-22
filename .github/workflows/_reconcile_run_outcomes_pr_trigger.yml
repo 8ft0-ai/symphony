@@ -22,13 +22,14 @@ jobs:
           rm .github/workflows/_reconcile_run_outcomes_pr_trigger.yml
           python3 <<'PY'
           from pathlib import Path
-          import textwrap
 
           source = Path('.github/workflows/_reconcile_run_outcomes_patch.yml').read_text()
           marker = '        run: |\n'
           if source.count(marker) != 1:
               raise SystemExit('expected exactly one guarded patch run block')
           block = source.split(marker, 1)[1]
-          Path('/tmp/apply-run-outcomes.sh').write_text(textwrap.dedent(block))
+          prefix = '          '
+          lines = [line[len(prefix):] if line.startswith(prefix) else line for line in block.splitlines(True)]
+          Path('/tmp/apply-run-outcomes.sh').write_text(''.join(lines))
           PY
           bash /tmp/apply-run-outcomes.sh
