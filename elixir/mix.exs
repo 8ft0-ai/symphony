@@ -30,6 +30,7 @@ defmodule SymphonyElixir.MixProject do
           SymphonyElixir.HttpServer,
           SymphonyElixir.StatusDashboard,
           SymphonyElixir.LogFile,
+          SymphonyElixir.RunDisposition,
           SymphonyElixir.TranscriptStore,
           SymphonyElixir.Workspace,
           SymphonyElixirWeb.DashboardLive,
