@@ -227,6 +227,7 @@ defmodule SymphonyElixirWeb.TranscriptLive do
   end
 
   attr(:error, :map, required: true)
+
   defp error_card(assigns) do
     ~H"""
     <section class="error-card">
