@@ -215,19 +215,25 @@ defmodule SymphonyElixir.TranscriptStore do
     Path.join([root(), @issues_dir, "*", @manifest_filename])
     |> Path.wildcard()
     |> Enum.reduce_while({:error, :session_not_found}, fn path, _acc ->
-      issue_identifier = path |> Path.dirname() |> Path.basename()
-
-      case load_manifest(path, @default_issue_id, issue_identifier) do
-        {:ok, manifest} ->
-          case Enum.find(manifest["sessions"], &(&1["session_id"] == session_id)) do
-            nil -> {:cont, {:error, :session_not_found}}
-            session -> {:halt, {:ok, %{issue_identifier: manifest["issue_identifier"], session: session}}}
-          end
-
-        {:error, reason} ->
-          {:halt, {:error, reason}}
-      end
+      find_session_in_manifest(path, session_id)
     end)
+  end
+
+  defp find_session_in_manifest(path, session_id) do
+    issue_identifier = path |> Path.dirname() |> Path.basename()
+
+    with {:ok, manifest} <- load_manifest(path, @default_issue_id, issue_identifier) do
+      match_session(manifest, session_id)
+    else
+      {:error, reason} -> {:halt, {:error, reason}}
+    end
+  end
+
+  defp match_session(manifest, session_id) do
+    case Enum.find(manifest["sessions"], &(&1["session_id"] == session_id)) do
+      nil -> {:cont, {:error, :session_not_found}}
+      session -> {:halt, {:ok, %{issue_identifier: manifest["issue_identifier"], session: session}}}
+    end
   end
 
   defp load_manifest(path, issue_id, issue_identifier) do
@@ -364,54 +370,70 @@ defmodule SymphonyElixir.TranscriptStore do
   defp collect_recent_events(issue_identifier, sessions, event_limit) do
     sessions
     |> Enum.reduce_while([], fn session, acc ->
-      if length(acc) >= event_limit do
-        {:halt, acc}
-      else
-        case read_session_file_events(issue_identifier, session) do
-          {:ok, session_events} ->
-            remaining = event_limit - length(acc)
-            newest = session_events |> Enum.sort_by(&event_sequence/1, :desc) |> Enum.take(remaining)
-            {:cont, acc ++ newest}
-
-          {:error, reason} ->
-            {:halt, {:error, reason}}
-        end
-      end
+      collect_recent_session_events(session, acc, issue_identifier, event_limit)
     end)
-    |> case do
-      {:error, reason} ->
-        {:error, reason}
+    |> finalize_recent_events(event_limit)
+  end
 
-      events ->
-        {:ok,
-         events
-         |> Enum.sort_by(&sort_key_for_event/1, {:desc, DateTime})
-         |> Enum.take(event_limit)}
+  defp collect_recent_session_events(_session, acc, _issue_identifier, event_limit)
+       when length(acc) >= event_limit do
+    {:halt, acc}
+  end
+
+  defp collect_recent_session_events(session, acc, issue_identifier, event_limit) do
+    case read_session_file_events(issue_identifier, session) do
+      {:ok, session_events} ->
+        remaining = event_limit - length(acc)
+        newest = session_events |> Enum.sort_by(&event_sequence/1, :desc) |> Enum.take(remaining)
+        {:cont, acc ++ newest}
+
+      {:error, reason} ->
+        {:halt, {:error, reason}}
     end
+  end
+
+  defp finalize_recent_events({:error, reason}, _event_limit), do: {:error, reason}
+
+  defp finalize_recent_events(events, event_limit) do
+    {:ok,
+     events
+     |> Enum.sort_by(&sort_key_for_event/1, {:desc, DateTime})
+     |> Enum.take(event_limit)}
   end
 
   defp read_session_file_events(issue_identifier, session) do
     path = session_path(issue_identifier, session)
 
-    if File.exists?(path) do
-      with {:ok, content} <- File.read(path) do
-        content
-        |> String.split("\n", trim: true)
-        |> Enum.reduce_while({:ok, []}, fn line, {:ok, acc} ->
-          case Jason.decode(line) do
-            {:ok, event} -> {:cont, {:ok, [event | acc]}}
-            {:error, reason} -> {:halt, {:error, {:invalid_transcript_event, path, reason}}}
-          end
-        end)
-        |> case do
-          {:ok, events} -> {:ok, Enum.reverse(events)}
-          error -> error
-        end
-      end
-    else
-      {:error, {:session_file_missing, path}}
+    case File.read(path) do
+      {:ok, content} ->
+        decode_session_events(content, path)
+
+      {:error, :enoent} ->
+        {:error, {:session_file_missing, path}}
+
+      {:error, reason} ->
+        {:error, {:session_file_read_failed, path, reason}}
     end
   end
+
+  defp decode_session_events(content, path) do
+    content
+    |> String.split("\n", trim: true)
+    |> Enum.reduce_while({:ok, []}, fn line, {:ok, acc} ->
+      decode_session_event_line(line, path, acc)
+    end)
+    |> reverse_decoded_events()
+  end
+
+  defp decode_session_event_line(line, path, acc) do
+    case Jason.decode(line) do
+      {:ok, event} -> {:cont, {:ok, [event | acc]}}
+      {:error, reason} -> {:halt, {:error, {:invalid_transcript_event, path, reason}}}
+    end
+  end
+
+  defp reverse_decoded_events({:ok, events}), do: {:ok, Enum.reverse(events)}
+  defp reverse_decoded_events({:error, reason}), do: {:error, reason}
 
   defp normalize_limit(limit) when is_integer(limit), do: min(max(limit, 1), @max_page_limit)
   defp normalize_limit(_limit), do: @default_page_limit
