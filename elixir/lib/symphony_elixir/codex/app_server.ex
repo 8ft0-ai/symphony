@@ -4,13 +4,14 @@ defmodule SymphonyElixir.Codex.AppServer do
   """
 
   require Logger
-  alias SymphonyElixir.{Codex.DynamicTool, Config, PathSafety, SSH}
+  alias SymphonyElixir.{Codex.DynamicTool, Config, PathSafety, RunDisposition, SSH}
 
   @initialize_id 1
   @thread_start_id 2
   @turn_start_id 3
   @port_line_bytes 1_048_576
   @max_stream_log_bytes 1_000
+  @reported_run_outcome_key {__MODULE__, :reported_run_outcome}
   @type session :: %{
           port: port(),
           metadata: map(),
@@ -88,8 +89,16 @@ defmodule SymphonyElixir.Codex.AppServer do
 
     tool_executor =
       Keyword.get(opts, :tool_executor, fn tool, arguments ->
-        DynamicTool.execute(tool, arguments, dynamic_tool_binding, issue: issue)
+        DynamicTool.execute(
+tool,
+arguments,
+dynamic_tool_binding,
+issue: issue,
+run_outcome_reporter: &store_reported_run_outcome/1
+        )
       end)
+
+    clear_reported_run_outcome()
 
     case start_turn(port, thread_id, prompt, issue, workspace, approval_policy, turn_sandbox_policy) do
       {:ok, turn_id} ->
