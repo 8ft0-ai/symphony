@@ -92,7 +92,10 @@ defmodule SymphonyElixir.TranscriptApiTest do
     ndjson_conn = get(build_conn(), "/api/v1/sessions/session-601-b.ndjson")
     ndjson = response(ndjson_conn, 200)
 
-    assert get_resp_header(ndjson_conn, "content-type") == ["application/x-ndjson; charset=utf-8"]
+    assert Plug.Conn.get_resp_header(ndjson_conn, "content-type") == [
+             "application/x-ndjson; charset=utf-8"
+           ]
+
     assert ndjson |> String.split("\n", trim: true) |> length() == 2
     assert ndjson =~ ~s("session_id":"session-601-b")
   end
