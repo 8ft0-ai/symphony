@@ -95,6 +95,32 @@ defmodule SymphonyElixir.RunDispositionTest do
     assert_received {:reported, %RunDisposition{status: :blocked, reason_code: "owner_decision_required"}}
   end
 
+  test "report_run_outcome stores the disposition in the current agent process by default" do
+    :ok = RunDisposition.clear_reported()
+
+    response =
+      DynamicTool.execute(
+        "report_run_outcome",
+        %{
+          "status" => "blocked",
+          "summary" => "Waiting on external evidence",
+          "reason_code" => "external_evidence_required",
+          "clearance_hint" => "Attach the evidence to the tracker item"
+        },
+        DynamicTool.bind()
+      )
+
+    assert response["success"] == true
+
+    assert %RunDisposition{
+             status: :blocked,
+             reason_code: "external_evidence_required",
+             retryable: false
+           } = RunDisposition.take_reported()
+
+    assert RunDisposition.take_reported() == nil
+  end
+
   test "report_run_outcome rejects invalid blocked retry semantics" do
     response =
       DynamicTool.execute(
