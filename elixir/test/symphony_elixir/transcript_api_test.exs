@@ -49,6 +49,7 @@ defmodule SymphonyElixir.TranscriptApiTest do
       |> json_response(200)
 
     assert issue_payload["issue_identifier"] == issue.identifier
+
     assert issue_payload["page"] == %{
              "limit" => 1,
              "cursor" => 0,
