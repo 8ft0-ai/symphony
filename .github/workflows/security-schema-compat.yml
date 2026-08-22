@@ -1,0 +1,40 @@
+name: security-schema-compat
+
+on:
+  pull_request:
+    branches:
+      - reconcile/upstream-20260822
+
+permissions:
+  contents: write
+
+jobs:
+  repair-schema:
+    if: github.head_ref == 'reconcile/security-baseline-v1'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+      - name: Restore schema and preserve blank-command validation
+        run: |
+          git checkout origin/reconcile/upstream-20260822 -- elixir/lib/symphony_elixir/config/schema.ex
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('elixir/lib/symphony_elixir/config/schema.ex')
+          text = path.read_text()
+          old = 'if command != "" and String.trim(command) == "" do'
+          new = 'if String.trim(command) == "" do'
+          if text.count(old) != 1:
+              raise SystemExit(f'expected exactly one compatibility target, found {text.count(old)}')
+          path.write_text(text.replace(old, new))
+          PY
+      - name: Commit repair
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add elixir/lib/symphony_elixir/config/schema.ex
+          git commit -m "Preserve blank Codex command validation"
+          git push origin HEAD:${{ github.head_ref }}
