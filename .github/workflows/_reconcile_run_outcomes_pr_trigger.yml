@@ -1,0 +1,34 @@
+name: reconcile-run-outcomes-pr-trigger
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: reconcile/run-outcomes-v1
+          fetch-depth: 0
+      - name: Run guarded patch and self-remove
+        shell: bash
+        run: |
+          rm .github/workflows/_reconcile_run_outcomes_pr_trigger.yml
+          python3 <<'PY'
+          from pathlib import Path
+          import textwrap
+
+          source = Path('.github/workflows/_reconcile_run_outcomes_patch.yml').read_text()
+          marker = '        run: |\n'
+          if source.count(marker) != 1:
+              raise SystemExit('expected exactly one guarded patch run block')
+          block = source.split(marker, 1)[1]
+          Path('/tmp/apply-run-outcomes.sh').write_text(textwrap.dedent(block))
+          PY
+          bash /tmp/apply-run-outcomes.sh
