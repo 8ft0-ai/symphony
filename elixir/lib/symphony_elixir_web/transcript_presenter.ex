@@ -138,7 +138,7 @@ defmodule SymphonyElixirWeb.TranscriptPresenter do
 
   defp issue_transcript_url(issue_identifier), do: "/api/v1/#{URI.encode(issue_identifier)}/transcript"
   defp session_url(session_id), do: "/api/v1/sessions/#{URI.encode(session_id)}"
-  defp session_ndjson_url(session_id), do: "/api/v1/sessions/#{URI.encode(session_id)}.ndjson"
+  defp session_ndjson_url(session_id), do: "/api/v1/sessions/#{URI.encode(session_id)}/ndjson"
 
   defp normalize_limit(limit) when is_integer(limit) and limit > 0, do: min(limit, @max_limit)
   defp normalize_limit(_limit), do: @default_limit
