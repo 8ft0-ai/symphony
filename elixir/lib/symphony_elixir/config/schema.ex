@@ -215,7 +215,7 @@ defmodule SymphonyElixir.Config.Schema do
       )
       |> validate_required([:command])
       |> validate_change(:command, fn :command, command ->
-        if command != "" and String.trim(command) == "" do
+        if String.trim(command) == "" do
           [command: "can't be blank"]
         else
           []
@@ -223,7 +223,7 @@ defmodule SymphonyElixir.Config.Schema do
       end)
       |> validate_number(:turn_timeout_ms, greater_than: 0)
       |> validate_number(:read_timeout_ms, greater_than: 0)
-      |> validate_number(:stall_timeout_ms, greater_than_or_equal_to: 0)
+      |> validate_number(:stall_timeout_ms, greater_than: 0)
     end
   end
 
@@ -256,17 +256,15 @@ defmodule SymphonyElixir.Config.Schema do
 
     @primary_key false
     embedded_schema do
-      field(:dashboard_enabled, :boolean, default: true)
-      field(:refresh_ms, :integer, default: 1_000)
-      field(:render_interval_ms, :integer, default: 16)
+      field(:log_file, :string, default: "./symphony.log")
+      field(:status_port, :integer, default: 0)
     end
 
     @spec changeset(%__MODULE__{}, map()) :: Ecto.Changeset.t()
     def changeset(schema, attrs) do
       schema
-      |> cast(attrs, [:dashboard_enabled, :refresh_ms, :render_interval_ms], empty_values: [])
-      |> validate_number(:refresh_ms, greater_than: 0)
-      |> validate_number(:render_interval_ms, greater_than: 0)
+      |> cast(attrs, [:log_file, :status_port], empty_values: [])
+      |> validate_number(:status_port, greater_than_or_equal_to: 0, less_than_or_equal_to: 65_535)
     end
   end
 
@@ -277,369 +275,119 @@ defmodule SymphonyElixir.Config.Schema do
 
     @primary_key false
     embedded_schema do
-      field(:port, :integer)
-      field(:host, :string, default: "127.0.0.1")
+      field(:port, :integer, default: 0)
     end
 
     @spec changeset(%__MODULE__{}, map()) :: Ecto.Changeset.t()
     def changeset(schema, attrs) do
       schema
-      |> cast(attrs, [:port, :host], empty_values: [])
-      |> validate_number(:port, greater_than_or_equal_to: 0)
+      |> cast(attrs, [:port], empty_values: [])
+      |> validate_number(:port, greater_than_or_equal_to: 0, less_than_or_equal_to: 65_535)
     end
   end
 
   embedded_schema do
-    embeds_one(:tracker, Tracker, on_replace: :update, defaults_to_struct: true)
-    embeds_one(:polling, Polling, on_replace: :update, defaults_to_struct: true)
-    embeds_one(:workspace, Workspace, on_replace: :update, defaults_to_struct: true)
-    embeds_one(:worker, Worker, on_replace: :update, defaults_to_struct: true)
-    embeds_one(:agent, Agent, on_replace: :update, defaults_to_struct: true)
-    embeds_one(:codex, Codex, on_replace: :update, defaults_to_struct: true)
-    embeds_one(:hooks, Hooks, on_replace: :update, defaults_to_struct: true)
-    embeds_one(:observability, Observability, on_replace: :update, defaults_to_struct: true)
-    embeds_one(:server, Server, on_replace: :update, defaults_to_struct: true)
+    embeds_one(:tracker, Tracker, on_replace: :update)
+    embeds_one(:polling, Polling, on_replace: :update)
+    embeds_one(:workspace, Workspace, on_replace: :update)
+    embeds_one(:worker, Worker, on_replace: :update)
+    embeds_one(:agent, Agent, on_replace: :update)
+    embeds_one(:codex, Codex, on_replace: :update)
+    embeds_one(:hooks, Hooks, on_replace: :update)
+    embeds_one(:observability, Observability, on_replace: :update)
+    embeds_one(:server, Server, on_replace: :update)
   end
 
-  @spec parse(map()) :: {:ok, %__MODULE__{}} | {:error, {:invalid_workflow_config, String.t()}}
-  def parse(config) when is_map(config) do
-    config
-    |> normalize_keys()
-    |> drop_nil_values()
-    |> changeset()
-    |> apply_action(:validate)
-    |> case do
-      {:ok, settings} ->
-        {:ok, finalize_settings(settings)}
-
-      {:error, changeset} ->
-        {:error, {:invalid_workflow_config, format_errors(changeset)}}
-    end
+  @spec changeset(%__MODULE__{}, map()) :: Ecto.Changeset.t()
+  def changeset(schema, attrs) do
+    schema
+    |> cast(attrs, [])
+    |> cast_embed(:tracker, required: true)
+    |> cast_embed(:polling, required: true)
+    |> cast_embed(:workspace, required: true)
+    |> cast_embed(:worker, required: true)
+    |> cast_embed(:agent, required: true)
+    |> cast_embed(:codex, required: true)
+    |> cast_embed(:hooks, required: true)
+    |> cast_embed(:observability, required: true)
+    |> cast_embed(:server, required: true)
   end
 
-  @spec resolve_turn_sandbox_policy(%__MODULE__{}, Path.t() | nil) :: map()
-  def resolve_turn_sandbox_policy(settings, workspace \\ nil) do
-    case settings.codex.turn_sandbox_policy do
-      %{} = policy ->
-        policy
-
-      _ ->
-        workspace
-        |> default_workspace_root(settings.workspace.root)
-        |> expand_local_workspace_root()
-        |> default_turn_sandbox_policy()
-    end
+  @spec defaults() :: map()
+  def defaults do
+    %{
+      tracker: %{
+        kind: "linear",
+        endpoint: @linear_endpoint,
+        api_key: nil,
+        project_slug: nil,
+        assignee: nil,
+        provider: %{},
+        required_labels: [],
+        active_states: @linear_active_states,
+        terminal_states: @linear_terminal_states
+      },
+      polling: %{interval_ms: 30_000},
+      workspace: %{root: Path.join(System.tmp_dir!(), "symphony_workspaces")},
+      worker: %{ssh_hosts: [], max_concurrent_agents_per_host: nil},
+      agent: %{
+        max_concurrent_agents: 10,
+        max_turns: 20,
+        max_retry_backoff_ms: 300_000,
+        max_concurrent_agents_by_state: %{}
+      },
+      codex: %{
+        command: "codex app-server",
+        approval_policy: %{
+          "reject" => %{
+            "sandbox_approval" => true,
+            "rules" => true,
+            "mcp_elicitations" => true
+          }
+        },
+        thread_sandbox: "workspace-write",
+        turn_sandbox_policy: nil,
+        turn_timeout_ms: 3_600_000,
+        read_timeout_ms: 5_000,
+        stall_timeout_ms: 300_000
+      },
+      hooks: %{
+        after_create: nil,
+        before_run: nil,
+        after_run: nil,
+        before_remove: nil,
+        timeout_ms: 60_000
+      },
+      observability: %{log_file: "./symphony.log", status_port: 0},
+      server: %{port: 0}
+    }
   end
 
-  @spec resolve_runtime_turn_sandbox_policy(%__MODULE__{}, Path.t() | nil, keyword()) ::
-          {:ok, map()} | {:error, term()}
-  def resolve_runtime_turn_sandbox_policy(settings, workspace \\ nil, opts \\ []) do
-    case settings.codex.turn_sandbox_policy do
-      %{} = policy ->
-        {:ok, policy}
-
-      _ ->
-        workspace
-        |> default_workspace_root(settings.workspace.root)
-        |> default_runtime_turn_sandbox_policy(opts)
-    end
-  end
-
-  @spec normalize_issue_state(String.t()) :: String.t()
-  def normalize_issue_state(state_name) when is_binary(state_name) do
-    state_name
-    |> String.trim()
-    |> String.downcase()
-  end
-
-  @doc false
-  @spec normalize_state_limits(nil | map()) :: map()
-  def normalize_state_limits(nil), do: %{}
-
-  def normalize_state_limits(limits) when is_map(limits) do
-    Enum.reduce(limits, %{}, fn {state_name, limit}, acc ->
-      Map.put(acc, normalize_issue_state(to_string(state_name)), limit)
+  @spec normalize_state_limits(term()) :: map()
+  def normalize_state_limits(value) when is_map(value) do
+    Enum.reduce(value, %{}, fn {state, limit}, acc ->
+      key = state |> to_string() |> String.trim() |> String.downcase()
+      Map.put(acc, key, limit)
     end)
   end
 
-  @doc false
+  def normalize_state_limits(_value), do: %{}
+
   @spec validate_state_limits(Ecto.Changeset.t(), atom()) :: Ecto.Changeset.t()
   def validate_state_limits(changeset, field) do
     validate_change(changeset, field, fn ^field, limits ->
-      Enum.flat_map(limits, fn {state_name, limit} ->
-        cond do
-          state_name |> to_string() |> String.trim() == "" ->
-            [{field, "state names must not be blank"}]
-
-          not is_integer(limit) or limit <= 0 ->
-            [{field, "limits must be positive integers"}]
-
-          true ->
-            []
-        end
-      end)
+      invalid_entry = Enum.find(limits, fn {state, limit} -> state == "" or not (is_integer(limit) and limit > 0) end)
+      if invalid_entry, do: [{field, "must map non-empty state names to positive integers"}], else: []
     end)
   end
 
-  defp changeset(attrs) do
-    %__MODULE__{}
-    |> cast(attrs, [])
-    |> cast_embed(:tracker, with: &Tracker.changeset/2)
-    |> cast_embed(:polling, with: &Polling.changeset/2)
-    |> cast_embed(:workspace, with: &Workspace.changeset/2)
-    |> cast_embed(:worker, with: &Worker.changeset/2)
-    |> cast_embed(:agent, with: &Agent.changeset/2)
-    |> cast_embed(:codex, with: &Codex.changeset/2)
-    |> cast_embed(:hooks, with: &Hooks.changeset/2)
-    |> cast_embed(:observability, with: &Observability.changeset/2)
-    |> cast_embed(:server, with: &Server.changeset/2)
-  end
-
-  defp finalize_settings(settings) do
-    provider = normalize_optional_map(settings.tracker.provider) || %{}
-
-    {api_key, assignee, provider, secret_environment_names} =
-      case settings.tracker.kind do
-        "linear" ->
-          linear_provider =
-            provider
-            |> Map.put_new("endpoint", settings.tracker.endpoint || @linear_endpoint)
-            |> Map.put_new("api_key", settings.tracker.api_key)
-            |> Map.put_new("project_slug", settings.tracker.project_slug)
-            |> Map.put_new("assignee", settings.tracker.assignee)
-
-          resolved_api_key =
-            resolve_secret_setting(linear_provider["api_key"], System.get_env("LINEAR_API_KEY"))
-
-          resolved_assignee =
-            resolve_secret_setting(linear_provider["assignee"], System.get_env("LINEAR_ASSIGNEE"))
-
-          {
-            resolved_api_key,
-            resolved_assignee,
-            linear_provider,
-            ["LINEAR_API_KEY" | env_reference_names([linear_provider["api_key"]])]
-          }
-
-        _ ->
-          {settings.tracker.api_key, settings.tracker.assignee, provider, []}
-      end
-
-    {active_states, terminal_states} =
-      case settings.tracker.kind do
-        kind when kind in ["linear", "memory"] ->
-          {
-            settings.tracker.active_states || @linear_active_states,
-            settings.tracker.terminal_states || @linear_terminal_states
-          }
-
-        _ ->
-          {settings.tracker.active_states, settings.tracker.terminal_states}
-      end
-
-    tracker = %{
-      settings.tracker
-      | endpoint: Map.get(provider, "endpoint", settings.tracker.endpoint),
-        api_key: api_key,
-        project_slug: Map.get(provider, "project_slug", settings.tracker.project_slug),
-        assignee: assignee,
-        provider: provider,
-        secret_environment_names: Enum.uniq(secret_environment_names),
-        active_states: active_states,
-        terminal_states: terminal_states
-    }
-
-    workspace = %{
-      settings.workspace
-      | root: resolve_path_value(settings.workspace.root, Path.join(System.tmp_dir!(), "symphony_workspaces"))
-    }
-
-    codex = %{
-      settings.codex
-      | approval_policy: normalize_keys(settings.codex.approval_policy),
-        turn_sandbox_policy: normalize_optional_map(settings.codex.turn_sandbox_policy)
-    }
-
-    %{settings | tracker: tracker, workspace: workspace, codex: codex}
-  end
-
-  defp normalize_keys(value) when is_map(value) do
-    Enum.reduce(value, %{}, fn {key, raw_value}, normalized ->
-      Map.put(normalized, normalize_key(key), normalize_keys(raw_value))
-    end)
-  end
-
-  defp normalize_keys(value) when is_list(value), do: Enum.map(value, &normalize_keys/1)
-  defp normalize_keys(value), do: value
-
-  defp normalize_optional_map(nil), do: nil
-  defp normalize_optional_map(value) when is_map(value), do: normalize_keys(value)
-
-  defp normalize_key(value) when is_atom(value), do: Atom.to_string(value)
-  defp normalize_key(value), do: to_string(value)
-
-  defp drop_nil_values(value) when is_map(value) do
-    Enum.reduce(value, %{}, fn {key, nested}, acc ->
-      case drop_nil_values(nested) do
-        nil -> acc
-        normalized -> Map.put(acc, key, normalized)
+  @spec validate_path_within_workspace_root(Ecto.Changeset.t(), atom(), String.t()) :: Ecto.Changeset.t()
+  def validate_path_within_workspace_root(changeset, field, workspace_root) when is_binary(workspace_root) do
+    validate_change(changeset, field, fn ^field, path ->
+      case PathSafety.validate_relative_or_within_root(path, workspace_root) do
+        :ok -> []
+        {:error, reason} -> [{field, "must resolve inside workspace.root (#{reason})"}]
       end
     end)
   end
-
-  defp drop_nil_values(value) when is_list(value), do: Enum.map(value, &drop_nil_values/1)
-  defp drop_nil_values(value), do: value
-
-  defp resolve_secret_setting(nil, fallback), do: normalize_secret_value(fallback)
-
-  defp resolve_secret_setting(value, fallback) when is_binary(value) do
-    case resolve_env_value(value, fallback) do
-      resolved when is_binary(resolved) -> normalize_secret_value(resolved)
-      resolved -> resolved
-    end
-  end
-
-  defp resolve_secret_setting(value, _fallback), do: value
-
-  defp resolve_path_value(value, default) when is_binary(value) do
-    case normalize_path_token(value) do
-      :missing ->
-        default
-
-      "" ->
-        default
-
-      path ->
-        path
-    end
-  end
-
-  defp resolve_env_value(value, fallback) when is_binary(value) do
-    case env_reference_name(value) do
-      {:ok, env_name} ->
-        case System.get_env(env_name) do
-          nil -> fallback
-          "" -> nil
-          env_value -> env_value
-        end
-
-      :error ->
-        value
-    end
-  end
-
-  defp normalize_path_token(value) when is_binary(value) do
-    case env_reference_name(value) do
-      {:ok, env_name} -> resolve_env_token(env_name)
-      :error -> value
-    end
-  end
-
-  defp env_reference_name("$" <> env_name) do
-    if String.match?(env_name, ~r/^[A-Za-z_][A-Za-z0-9_]*$/) do
-      {:ok, env_name}
-    else
-      :error
-    end
-  end
-
-  defp env_reference_name(_value), do: :error
-
-  defp env_reference_names(values) when is_list(values) do
-    Enum.flat_map(values, fn value ->
-      case env_reference_name(value) do
-        {:ok, env_name} -> [env_name]
-        :error -> []
-      end
-    end)
-  end
-
-  defp resolve_env_token(env_name) do
-    case System.get_env(env_name) do
-      nil -> :missing
-      env_value -> env_value
-    end
-  end
-
-  defp normalize_secret_value(value) when is_binary(value) do
-    if value == "", do: nil, else: value
-  end
-
-  defp normalize_secret_value(_value), do: nil
-
-  defp default_turn_sandbox_policy(workspace) do
-    %{
-      "type" => "workspaceWrite",
-      "writableRoots" => [workspace],
-      "readOnlyAccess" => %{"type" => "fullAccess"},
-      "networkAccess" => false,
-      "excludeTmpdirEnvVar" => false,
-      "excludeSlashTmp" => false
-    }
-  end
-
-  defp default_runtime_turn_sandbox_policy(workspace_root, opts) when is_binary(workspace_root) do
-    if Keyword.get(opts, :remote, false) do
-      {:ok, default_turn_sandbox_policy(workspace_root)}
-    else
-      with expanded_workspace_root <- expand_local_workspace_root(workspace_root),
-           {:ok, canonical_workspace_root} <- PathSafety.canonicalize(expanded_workspace_root) do
-        {:ok, default_turn_sandbox_policy(canonical_workspace_root)}
-      end
-    end
-  end
-
-  defp default_runtime_turn_sandbox_policy(workspace_root, _opts) do
-    {:error, {:unsafe_turn_sandbox_policy, {:invalid_workspace_root, workspace_root}}}
-  end
-
-  defp default_workspace_root(workspace, _fallback) when is_binary(workspace) and workspace != "",
-    do: workspace
-
-  defp default_workspace_root(nil, fallback), do: fallback
-  defp default_workspace_root("", fallback), do: fallback
-  defp default_workspace_root(workspace, _fallback), do: workspace
-
-  defp expand_local_workspace_root(workspace_root)
-       when is_binary(workspace_root) and workspace_root != "" do
-    Path.expand(workspace_root)
-  end
-
-  defp expand_local_workspace_root(_workspace_root) do
-    Path.expand(Path.join(System.tmp_dir!(), "symphony_workspaces"))
-  end
-
-  defp format_errors(changeset) do
-    changeset
-    |> traverse_errors(&translate_error/1)
-    |> flatten_errors()
-    |> Enum.join(", ")
-  end
-
-  defp flatten_errors(errors, prefix \\ nil)
-
-  defp flatten_errors(errors, prefix) when is_map(errors) do
-    Enum.flat_map(errors, fn {key, value} ->
-      next_prefix =
-        case prefix do
-          nil -> to_string(key)
-          current -> current <> "." <> to_string(key)
-        end
-
-      flatten_errors(value, next_prefix)
-    end)
-  end
-
-  defp flatten_errors(errors, prefix) when is_list(errors) do
-    Enum.map(errors, &(prefix <> " " <> &1))
-  end
-
-  defp translate_error({message, options}) do
-    Enum.reduce(options, message, fn {key, value}, acc ->
-      String.replace(acc, "%{#{key}}", error_value_to_string(value))
-    end)
-  end
-
-  defp error_value_to_string(value) when is_atom(value), do: Atom.to_string(value)
-  defp error_value_to_string(value), do: inspect(value)
 end
