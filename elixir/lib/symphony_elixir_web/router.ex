@@ -26,6 +26,8 @@ defmodule SymphonyElixirWeb.Router do
     pipe_through(:browser)
 
     live("/", DashboardLive, :index)
+    live("/issues/:issue_identifier", TranscriptLive, :issue)
+    live("/sessions/:session_id", TranscriptLive, :session)
   end
 
   scope "/", SymphonyElixirWeb do

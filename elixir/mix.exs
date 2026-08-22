@@ -33,6 +33,7 @@ defmodule SymphonyElixir.MixProject do
           SymphonyElixir.TranscriptStore,
           SymphonyElixir.Workspace,
           SymphonyElixirWeb.DashboardLive,
+          SymphonyElixirWeb.TranscriptLive,
           SymphonyElixirWeb.Endpoint,
           SymphonyElixirWeb.ErrorHTML,
           SymphonyElixirWeb.ErrorJSON,
