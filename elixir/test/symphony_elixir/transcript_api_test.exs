@@ -59,7 +59,7 @@ defmodule SymphonyElixir.TranscriptApiTest do
     assert [session_summary] = issue_payload["sessions"]
     assert session_summary["session_id"] == "session-601-b"
     assert session_summary["url"] == "/api/v1/sessions/session-601-b"
-    assert session_summary["ndjson_url"] == "/api/v1/sessions/session-601-b.ndjson"
+    assert session_summary["ndjson_url"] == "/api/v1/sessions/session-601-b/ndjson"
     refute Map.has_key?(session_summary, "file_name")
 
     second_issue_page =
@@ -89,7 +89,7 @@ defmodule SymphonyElixir.TranscriptApiTest do
     assert [%{"sequence" => 2}] = second_session_page["events"]
     refute second_session_page["page"]["has_more"]
 
-    ndjson_conn = get(build_conn(), "/api/v1/sessions/session-601-b.ndjson")
+    ndjson_conn = get(build_conn(), "/api/v1/sessions/session-601-b/ndjson")
     ndjson = response(ndjson_conn, 200)
 
     assert Plug.Conn.get_resp_header(ndjson_conn, "content-type") == [
@@ -112,7 +112,7 @@ defmodule SymphonyElixir.TranscriptApiTest do
              "error" => %{"code" => "session_not_found", "message" => "Session not found"}
            }
 
-    assert json_response(get(build_conn(), "/api/v1/sessions/missing-session.ndjson"), 404) == %{
+    assert json_response(get(build_conn(), "/api/v1/sessions/missing-session/ndjson"), 404) == %{
              "error" => %{"code" => "session_not_found", "message" => "Session not found"}
            }
 
@@ -147,7 +147,7 @@ defmodule SymphonyElixir.TranscriptApiTest do
       [
         "/api/v1/#{issue.identifier}/transcript",
         "/api/v1/sessions/session-601-tampered",
-        "/api/v1/sessions/session-601-tampered.ndjson"
+        "/api/v1/sessions/session-601-tampered/ndjson"
       ],
       fn path ->
         conn = get(build_conn(), path)
