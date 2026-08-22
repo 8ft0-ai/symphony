@@ -5,7 +5,7 @@ defmodule SymphonyElixir.AgentRunner do
 
   require Logger
   alias SymphonyElixir.Codex.AppServer
-  alias SymphonyElixir.{Config, PromptBuilder, Tracker, TranscriptStore, Workspace}
+  alias SymphonyElixir.{Config, PromptBuilder, RunDisposition, Tracker, TranscriptStore, Workspace}
   alias SymphonyElixir.Tracker.Issue
 
   @type worker_host :: String.t() | nil
@@ -26,8 +26,25 @@ defmodule SymphonyElixir.AgentRunner do
     Logger.info("Starting agent run for #{issue_context(issue)} worker_host=#{worker_host_for_log(worker_host)}")
 
     case run_on_worker_host(issue, codex_update_recipient, opts, worker_host) do
-      :ok ->
+      {:ok, %RunDisposition{status: :completed}} ->
         :ok
+
+      {:ok, %RunDisposition{status: :blocked} = disposition} ->
+        send_semantic_blocker_update(codex_update_recipient, issue, disposition)
+        :ok
+
+      {:ok, %RunDisposition{status: :failed, retryable: false} = disposition} ->
+        send_semantic_blocker_update(codex_update_recipient, issue, disposition)
+        :ok
+
+      {:ok, %RunDisposition{status: :failed} = disposition} ->
+        Logger.error(
+          "Agent run reported failed for #{issue_context(issue)} " <>
+            "reason_code=#{inspect(disposition.reason_code)}"
+        )
+
+        raise RuntimeError,
+              "Agent run reported failed for #{issue_context(issue)}: #{inspect(disposition.reason_code)}"
 
       {:error, reason} ->
         Logger.error("Agent run failed for #{issue_context(issue)}: #{inspect(reason)}")
@@ -114,6 +131,17 @@ defmodule SymphonyElixir.AgentRunner do
 
   defp send_codex_update(_recipient, _issue, _message), do: :ok
 
+  defp send_semantic_blocker_update(recipient, %Issue{} = issue, %RunDisposition{} = disposition) do
+    send_codex_update(recipient, issue, %{
+      event: :turn_input_required,
+      timestamp: DateTime.utc_now(),
+      payload: %{
+        "message" => disposition.summary,
+        "run_disposition" => RunDisposition.to_map(disposition)
+      }
+    })
+  end
+
   defp send_worker_runtime_info(recipient, %Issue{id: issue_id}, worker_host, workspace)
        when is_binary(issue_id) and is_pid(recipient) and is_binary(workspace) do
     send(
@@ -163,17 +191,25 @@ defmodule SymphonyElixir.AgentRunner do
                  worker_host: turn_context.worker_host
                })
            ) do
+      disposition =
+        turn_session[:disposition] ||
+          RunDisposition.completed(%{summary: RunDisposition.default_completed_summary()})
+
       Logger.info(
         "Completed agent run for #{issue_context(issue)} " <>
           "session_id=#{turn_session[:session_id]} workspace=#{turn_context.workspace} " <>
-          "turn=#{turn_number}/#{turn_context.max_turns}"
+          "turn=#{turn_number}/#{turn_context.max_turns} disposition=#{disposition.status}"
       )
 
-      continue_after_turn(app_session, issue, turn_context, turn_number)
+      if disposition.status == :completed do
+        continue_after_turn(app_session, issue, disposition, turn_context, turn_number)
+      else
+        {:ok, disposition}
+      end
     end
   end
 
-  defp continue_after_turn(app_session, issue, turn_context, turn_number) do
+  defp continue_after_turn(app_session, issue, disposition, turn_context, turn_number) do
     case continue_with_issue?(issue, turn_context.issue_state_fetcher) do
       {:continue, refreshed_issue} when turn_number < turn_context.max_turns ->
         Logger.info(
@@ -189,10 +225,10 @@ defmodule SymphonyElixir.AgentRunner do
             "with issue still active; returning control to orchestrator"
         )
 
-        :ok
+        {:ok, disposition}
 
       {:done, _refreshed_issue} ->
-        :ok
+        {:ok, disposition}
 
       {:error, reason} ->
         {:error, reason}
