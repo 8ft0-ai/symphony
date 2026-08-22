@@ -3,6 +3,7 @@ defmodule SymphonyElixir.RunDisposition do
   Structured, machine-readable outcome for one unattended Symphony agent run.
   """
 
+  @reported_key {__MODULE__, :reported_run_outcome}
   @enforce_keys [:status, :retryable]
   defstruct [
     :status,
@@ -53,6 +54,23 @@ defmodule SymphonyElixir.RunDisposition do
 
   @spec default_completed_summary() :: String.t()
   def default_completed_summary, do: "Codex turn completed normally."
+
+  @spec store_reported(t()) :: :ok
+  def store_reported(%__MODULE__{} = disposition) do
+    Process.put(@reported_key, disposition)
+    :ok
+  end
+
+  @spec take_reported() :: t() | nil
+  def take_reported do
+    Process.delete(@reported_key)
+  end
+
+  @spec clear_reported() :: :ok
+  def clear_reported do
+    Process.delete(@reported_key)
+    :ok
+  end
 
   @spec normalize_report_arguments(term()) :: {:ok, t()} | {:error, atom()}
   def normalize_report_arguments(arguments) when is_map(arguments) do
@@ -258,7 +276,17 @@ defmodule SymphonyElixir.RunDisposition do
   defp validate_shape(:failed, nil, _retryable), do: {:error, :missing_report_reason_code}
 
   defp value(arguments, key) do
-    Map.get(arguments, key) || Map.get(arguments, String.to_atom(key))
+    atom_key =
+      case key do
+        "status" -> :status
+        "summary" -> :summary
+        "reason_code" -> :reason_code
+        "retryable" -> :retryable
+        "clearance_hint" -> :clearance_hint
+        "details" -> :details
+      end
+
+    Map.get(arguments, key) || Map.get(arguments, atom_key)
   end
 
   defp metadata_value(metadata, key, default \\ nil) do
