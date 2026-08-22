@@ -1,0 +1,45 @@
+name: security-lock-refresh
+
+on:
+  pull_request:
+    branches:
+      - reconcile/upstream-20260822
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-lock:
+    if: github.head_ref == 'reconcile/security-baseline-v1'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: elixir
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.head_ref }}
+      - name: Set up mise tools
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          install: true
+          cache: true
+          working_directory: elixir
+      - name: Refresh security-sensitive dependency chain
+        run: |
+          mix local.hex --force
+          mix local.rebar --force
+          mix deps.update bandit phoenix phoenix_live_view req plug mint hpax decimal
+      - name: Commit refreshed lock
+        working-directory: .
+        run: |
+          if git diff --quiet -- elixir/mix.lock; then
+            echo "mix.lock already current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add elixir/mix.lock
+          git commit -m "Refresh hardened dependency lock"
+          git push origin HEAD:${{ github.head_ref }}
