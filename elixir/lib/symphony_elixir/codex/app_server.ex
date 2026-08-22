@@ -90,11 +90,11 @@ defmodule SymphonyElixir.Codex.AppServer do
     tool_executor =
       Keyword.get(opts, :tool_executor, fn tool, arguments ->
         DynamicTool.execute(
-tool,
-arguments,
-dynamic_tool_binding,
-issue: issue,
-run_outcome_reporter: &store_reported_run_outcome/1
+          tool,
+          arguments,
+          dynamic_tool_binding,
+          issue: issue,
+          run_outcome_reporter: &store_reported_run_outcome/1
         )
       end)
 

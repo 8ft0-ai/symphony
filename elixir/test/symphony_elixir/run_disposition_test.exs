@@ -25,8 +25,7 @@ defmodule SymphonyElixir.RunDispositionTest do
                "clearance_hint" => " grant approval "
              })
 
-    assert {:ok,
-            %RunDisposition{status: :failed, reason_code: "temporary_failure", retryable: true}} =
+    assert {:ok, %RunDisposition{status: :failed, reason_code: "temporary_failure", retryable: true}} =
              RunDisposition.normalize_report_arguments(%{
                "status" => "failed",
                "summary" => "temporary failure",
