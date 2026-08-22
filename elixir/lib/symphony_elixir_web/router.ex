@@ -36,8 +36,8 @@ defmodule SymphonyElixirWeb.Router do
     post("/api/v1/refresh", ObservabilityApiController, :refresh)
     match(:*, "/api/v1/refresh", ObservabilityApiController, :method_not_allowed)
 
-    get("/api/v1/sessions/:session_id.ndjson", ObservabilityApiController, :session_ndjson)
-    match(:*, "/api/v1/sessions/:session_id.ndjson", ObservabilityApiController, :method_not_allowed)
+    get("/api/v1/sessions/:session_id/ndjson", ObservabilityApiController, :session_ndjson)
+    match(:*, "/api/v1/sessions/:session_id/ndjson", ObservabilityApiController, :method_not_allowed)
     get("/api/v1/sessions/:session_id", ObservabilityApiController, :session)
     match(:*, "/api/v1/sessions/:session_id", ObservabilityApiController, :method_not_allowed)
     get("/api/v1/:issue_identifier/transcript", ObservabilityApiController, :transcript)
