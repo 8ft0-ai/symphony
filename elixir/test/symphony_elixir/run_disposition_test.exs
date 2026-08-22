@@ -95,4 +95,21 @@ defmodule SymphonyElixir.RunDispositionTest do
     assert response["success"] == true
     assert_received {:reported, %RunDisposition{status: :blocked, reason_code: "owner_decision_required"}}
   end
+
+  test "report_run_outcome rejects invalid blocked retry semantics" do
+    response =
+      DynamicTool.execute(
+        "report_run_outcome",
+        %{
+          "status" => "blocked",
+          "summary" => "Waiting",
+          "reason_code" => "owner_decision_required",
+          "retryable" => true
+        },
+        DynamicTool.bind()
+      )
+
+    assert response["success"] == false
+    assert Jason.decode!(response["output"])["error"]["message"] =~ "invalid_report_retryable"
+  end
 end
