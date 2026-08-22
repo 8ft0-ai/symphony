@@ -179,6 +179,7 @@ defmodule SymphonyElixir.AgentRunner do
 
   defp do_run_codex_turns(app_session, issue, turn_context, turn_number) do
     prompt = build_turn_prompt(issue, turn_context.opts, turn_number, turn_context.max_turns)
+    :ok = RunDisposition.clear_reported()
 
     with {:ok, turn_session} <-
            AppServer.run_turn(
@@ -192,7 +193,7 @@ defmodule SymphonyElixir.AgentRunner do
                })
            ) do
       disposition =
-        turn_session[:disposition] ||
+        RunDisposition.take_reported() ||
           RunDisposition.completed(%{summary: RunDisposition.default_completed_summary()})
 
       Logger.info(
